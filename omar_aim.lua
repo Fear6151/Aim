@@ -19,12 +19,12 @@ local Config = {
         ShowDistance = true,
         ShowHealth   = true,
         ShowBox      = true,
-        TeamCheck    = true,
-        WallCheck    = false, -- Color ESP boxes green when visible and red when blocked.
+        TeamCheck    = false,
+        WallCheck    = true, 
         MaxBoxPixels = 1200,
     },
     Aimbot = {
-        Enabled    = false,
+        Enabled    = true,
         FOV        = 150,
         TargetPart = "Head",
         TeamCheck  = true,
