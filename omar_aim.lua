@@ -789,17 +789,6 @@ local function isTeammate(player)
 end
 
 -- ============ BULLETPROOF ALIVE CHECK ============
---[[
-    A character is "alive and targetable" ONLY IF ALL of these are true:
-      1. char.Parent is a valid container (Workspace or a Folder in Workspace)
-      2. char is a descendant of Workspace (still in the game world)
-      3. It has a Humanoid
-      4. Humanoid.Health > 0
-      5. Humanoid is NOT in Dead or FallingDown state
-      6. Humanoid.RootPart is still parented (dead bodies lose this)
-      7. If it's a player's character, that player's current Character is THIS char
-         (rules out old bodies after respawn)
-]]
 local function isAliveAndActive(char, requireMovement)
     if not char then return false end
     if not char.Parent then return false end
