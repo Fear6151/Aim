@@ -32,6 +32,13 @@ local Config = {
         Smoothness = 100,
         LockMode   = "Hold Mouse",
     },
+    SilentAim = {
+        Enabled    = false,
+        Strength   = 100,
+        FOV        = 150,
+        TeamCheck  = true,
+        MaxDist    = 1000,
+    },
     ToggleKey = Enum.KeyCode.RightShift,
 }
 
@@ -316,7 +323,7 @@ local function makeSideTab(name, order, total)
     Instance.new("UICorner", tab).CornerRadius = UDim.new(0, 6)
     return tab
 end
-local AimTabBtn = makeSideTab("Aimbot", 1, 2)
+local AimTabBtn = makeSideTab("Combat", 1, 2)
 local EspTabBtn = makeSideTab("ESP", 2, 2)
 
 local Body = Instance.new("Frame")
@@ -546,6 +553,34 @@ makeSwitch(AimPage, "Lock Mode:", ay, {"Hold Mouse", "Always"}, Config.Aimbot.Lo
 makeToggle(AimPage, "Team Check", ay, Config.Aimbot.TeamCheck, function(v) Config.Aimbot.TeamCheck = v end); ay = ay + 32
 makeSlider(AimPage, "FOV", ay, 30, 500, Config.Aimbot.FOV, function(v) Config.Aimbot.FOV = v end); ay = ay + 40
 makeSlider(AimPage, "Smoothness (1 soft - 100 hard)", ay, 1, 100, Config.Aimbot.Smoothness, function(v) Config.Aimbot.Smoothness = v end); ay = ay + 40
+
+-- Silent Aim is independent from the camera-moving aimbot.
+makeToggle(AimPage, "Silent Aim Enabled", ay, Config.SilentAim.Enabled, function(v)
+    Config.SilentAim.Enabled = v
+end); ay = ay + 32
+makeSlider(AimPage, "Silent Strength", ay, 0, 100, Config.SilentAim.Strength, function(v)
+    Config.SilentAim.Strength = v
+end); ay = ay + 40
+makeSlider(AimPage, "Silent FOV", ay, 30, 500, Config.SilentAim.FOV, function(v)
+    Config.SilentAim.FOV = v
+end); ay = ay + 40
+makeToggle(AimPage, "Silent Team Check", ay, Config.SilentAim.TeamCheck, function(v)
+    Config.SilentAim.TeamCheck = v
+end); ay = ay + 32
+
+local SilentNote = Instance.new("TextLabel")
+SilentNote.Size = UDim2.new(1, -8, 0, 34)
+SilentNote.Position = UDim2.new(0, 4, 0, ay)
+SilentNote.BackgroundTransparency = 1
+SilentNote.Text = "Experimental: supports common Workspace:Raycast weapons only."
+SilentNote.TextWrapped = true
+SilentNote.TextColor3 = Color3.fromRGB(190, 160, 215)
+SilentNote.Font = Enum.Font.Gotham
+SilentNote.TextSize = 10
+SilentNote.TextXAlignment = Enum.TextXAlignment.Left
+SilentNote.ZIndex = 4
+SilentNote.Parent = AimPage
+ay = ay + 38
 AimPage.CanvasSize = UDim2.new(0, 0, 0, ay + 6)
 
 local ey = 4
@@ -1219,6 +1254,105 @@ local function findBestTarget()
     return bestNpc
 end
 
+-- ============ EXPERIMENTAL SILENT AIM ============
+-- Best-effort compatibility layer for games whose weapon scripts use
+-- Workspace:Raycast. Roblox games use many different weapon systems, so this
+-- cannot be universal and is intentionally independent of the camera aimbot.
+local function getSilentTargetPart(char)
+    if not hasValidRig(char) or not isAliveAndActive(char, false) then return nil end
+    if Config.Aimbot.TargetPart == "Head" then
+        local head = char:FindFirstChild("Head")
+        return head and head:IsA("BasePart") and head or nil
+    end
+    for _, name in ipairs({"UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart"}) do
+        local part = char:FindFirstChild(name)
+        if part and part:IsA("BasePart") then return part end
+    end
+    return nil
+end
+
+local function findBestSilentTarget(origin)
+    local camera = Workspace.CurrentCamera or Camera
+    if not camera then return nil end
+    local viewport = camera.ViewportSize
+    local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
+    local bestPart, bestScreenDist = nil, math.huge
+
+    local function consider(character, player)
+        if player and Config.SilentAim.TeamCheck and isTeammate(player) then return end
+        local part = getSilentTargetPart(character)
+        if not part then return end
+        if (origin - part.Position).Magnitude > Config.SilentAim.MaxDist then return end
+        local screen, onScreen = camera:WorldToViewportPoint(part.Position)
+        if not onScreen or screen.Z <= 0 then return end
+        local screenDist = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+        if screenDist <= Config.SilentAim.FOV and screenDist < bestScreenDist then
+            bestScreenDist = screenDist
+            bestPart = part
+        end
+    end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            consider(player.Character, player)
+        end
+    end
+    for _, model in ipairs(getNpcTargets(false)) do
+        consider(model.character, nil)
+    end
+    return bestPart
+end
+
+local silentAimHookInstalled = false
+local silentAimHookError = nil
+if type(hookmetamethod) == "function"
+and type(getnamecallmethod) == "function"
+and type(newcclosure) == "function" then
+    local oldNamecall
+    local hookOk, hookResult = pcall(function()
+        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            local args = table.pack(...)
+            local method = getnamecallmethod()
+
+            if Config.SilentAim.Enabled
+            and mouseHeld
+            and self == Workspace
+            and method == "Raycast"
+            and typeof(args[1]) == "Vector3"
+            and typeof(args[2]) == "Vector3"
+            and args[2].Magnitude > 0.001
+            and (type(checkcaller) ~= "function" or not checkcaller()) then
+                local target = findBestSilentTarget(args[1])
+                local strength = math.clamp(Config.SilentAim.Strength / 100, 0, 1)
+                if target and strength > 0 then
+                    local originalDirection = args[2]
+                    local targetDirection = target.Position - args[1]
+                    if targetDirection.Magnitude > 0.001 then
+                        local blended = originalDirection.Unit:Lerp(targetDirection.Unit, strength)
+                        if blended.Magnitude > 0.001 then
+                            args[2] = blended.Unit * originalDirection.Magnitude
+                        end
+                    end
+                end
+            end
+
+            return oldNamecall(self, table.unpack(args, 1, args.n))
+        end))
+    end)
+    silentAimHookInstalled = hookOk and type(oldNamecall) == "function"
+    if not silentAimHookInstalled then
+        silentAimHookError = tostring(hookResult)
+    end
+else
+    silentAimHookError = "Executor is missing hookmetamethod/getnamecallmethod/newcclosure."
+end
+
+if SilentNote then
+    SilentNote.Text = silentAimHookInstalled
+        and "Experimental hook ready: common Workspace:Raycast weapons only; other games may not support it."
+        or ("Silent Aim unavailable: " .. tostring(silentAimHookError))
+end
+
 local AIMBOT_BIND_NAME = "OmarHubAimbot"
 local bound = false
 local currentTarget = nil
@@ -1436,6 +1570,8 @@ track(UserInputService.InputBegan:Connect(function(input, gp)
 end))
 
 local function shutdown()
+    Config.SilentAim.Enabled = false
+    Config.Aimbot.Enabled = false
     pcall(function() RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME) end)
     bound = false
     restoreAutoRotate()
