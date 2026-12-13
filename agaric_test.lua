@@ -1,175 +1,262 @@
 
--- AGARIC.IO TOUCH PANEL
--- LocalScript for an authorized Roblox client/project.
--- Designed for iPad and touchscreens.
--- No keyboard input required.
+--[[
+ AGARIC.IO TOUCH PRO
+ iPad / Delta executor
+ Screenshot-calibrated GUI button locator.
+
+ Uses visible game GUI buttons at the positions in your screenshot.
+ No purchase bypasses, remote guessing, or memory offsets.
+]]
 
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local old = playerGui:FindFirstChild("AgaricTouch")
+-- Clean up previous version
+local old = playerGui:FindFirstChild("AgaricTouchPro")
 if old then old:Destroy() end
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "AgaricTouch"
-gui.ResetOnSpawn = false
-gui.DisplayOrder = 100
-gui.Parent = playerGui
+local active = true
+local fastFeed = false
+local dragging = false
+local dragInput
+local dragStart
+local dragOrigin
+local feedTask = 0
 
-local panel = Instance.new("Frame")
-panel.Size = UDim2.fromOffset(238, 344)
-panel.Position = UDim2.new(0, 15, 0, 85)
-panel.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
-panel.BorderSizePixel = 0
-panel.Parent = gui
+-- Screenshot coordinates (1147 x 808).
+-- These are screen ratios, not memory offsets.
+local targets = {
+    SPLIT       = {0.854, 0.899},
+    FEED        = {0.942, 0.794},
+    FREEZE      = {0.943, 0.900},
+    FEED_LOCK   = {0.870, 0.779},
+    FIX_MOUSE   = {0.685, 0.876},
+    MULTI_2X    = {0.854, 0.669},
+    MULTI_3X    = {0.785, 0.712},
+    MULTI_4X    = {0.713, 0.670},
+    MULTI_5X    = {0.710, 0.586},
+    MENU        = {0.980, 0.035},
+}
 
-Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
+-- GUI helpers
+local function make(class, properties, parent)
+    local obj = Instance.new(class)
 
-local function button(parent, text, size, position, color)
-    local b = Instance.new("TextButton")
-    b.Size = size
-    b.Position = position
-    b.Text = text
-    b.TextSize = 12
-    b.Font = Enum.Font.GothamBold
-    b.TextColor3 = Color3.new(1,1,1)
-    b.BackgroundColor3 = color
-    b.BorderSizePixel = 0
-    b.AutoButtonColor = true
-    b.Parent = parent
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    for key, value in pairs(properties) do
+        obj[key] = value
+    end
+
+    obj.Parent = parent
+    return obj
+end
+
+local gui = make("ScreenGui", {
+    Name = "AgaricTouchPro",
+    ResetOnSpawn = false,
+    DisplayOrder = 999,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, playerGui)
+
+local panel = make("Frame", {
+    Name = "Main",
+    Size = UDim2.fromOffset(266, 388),
+    Position = UDim2.new(0, 15, 0, 90),
+    BackgroundColor3 = Color3.fromRGB(23, 26, 37),
+    BorderSizePixel = 0,
+    Active = true,
+}, gui)
+
+make("UICorner", {
+    CornerRadius = UDim.new(0, 12)
+}, panel)
+
+make("UIStroke", {
+    Color = Color3.fromRGB(65, 105, 160),
+    Thickness = 1.5
+}, panel)
+
+local header = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 40),
+    BackgroundColor3 = Color3.fromRGB(39, 47, 65),
+    BorderSizePixel = 0,
+    Active = true,
+}, panel)
+
+make("UICorner", {
+    CornerRadius = UDim.new(0, 12)
+}, header)
+
+make("TextLabel", {
+    Size = UDim2.new(1, -90, 1, 0),
+    Position = UDim2.fromOffset(12, 0),
+    BackgroundTransparency = 1,
+    Text = "AGARIC TOUCH PRO",
+    Font = Enum.Font.GothamBold,
+    TextSize = 13,
+    TextColor3 = Color3.new(1, 1, 1),
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+
+local function makeButton(parent, text, position, size, color)
+    local b = make("TextButton", {
+        Text = text,
+        Position = position,
+        Size = size,
+        BackgroundColor3 = color,
+        TextColor3 = Color3.new(1, 1, 1),
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+    }, parent)
+
+    make("UICorner", {
+        CornerRadius = UDim.new(0, 8)
+    }, b)
+
     return b
 end
 
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1,0,0,38)
-header.BackgroundColor3 = Color3.fromRGB(40,45,62)
-header.Parent = panel
-Instance.new("UICorner", header).CornerRadius = UDim.new(0,12)
-
-local heading = Instance.new("TextLabel")
-heading.Size = UDim2.new(1,-48,1,0)
-heading.Position = UDim2.fromOffset(10,0)
-heading.BackgroundTransparency = 1
-heading.Text = "AGARIC QUICK"
-heading.Font = Enum.Font.GothamBold
-heading.TextColor3 = Color3.new(1,1,1)
-heading.TextSize = 14
-heading.Parent = header
-
-local minimize = button(
-    header, "−", UDim2.fromOffset(32,28),
-    UDim2.new(1,-38,0,5),
-    Color3.fromRGB(180,65,65)
+local hideButton = makeButton(
+    header, "−",
+    UDim2.new(1, -38, 0, 6),
+    UDim2.fromOffset(30, 28),
+    Color3.fromRGB(165, 65, 70)
 )
 
-local open = button(
-    gui, "AG", UDim2.fromOffset(48,48),
-    UDim2.new(0,15,0,85),
-    Color3.fromRGB(35,125,210)
+local powerButton = makeButton(
+    panel, "POWER: ON",
+    UDim2.new(0, 9, 0, 47),
+    UDim2.new(1, -18, 0, 29),
+    Color3.fromRGB(35, 140, 90)
 )
-open.Visible = false
-Instance.new("UICorner", open).CornerRadius = UDim.new(1,0)
 
-minimize.Activated:Connect(function()
-    panel.Visible = false
-    open.Visible = true
-end)
+local grid = make("Frame", {
+    Position = UDim2.fromOffset(9, 84),
+    Size = UDim2.new(1, -18, 0, 217),
+    BackgroundTransparency = 1,
+}, panel)
 
-open.Activated:Connect(function()
-    panel.Visible = true
-    open.Visible = false
-end)
+make("UIGridLayout", {
+    CellSize = UDim2.fromOffset(119, 37),
+    CellPadding = UDim2.fromOffset(5, 5),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, grid)
 
--- Find visible game controls using button names and labels.
-local function visible(obj)
-    local p = obj
-    while p and p ~= playerGui do
-        if p:IsA("GuiObject") and not p.Visible then
-            return false
-        end
-        if p:IsA("ScreenGui") and not p.Enabled then
-            return false
-        end
-        p = p.Parent
-    end
-    return true
+local status = make("TextLabel", {
+    Position = UDim2.fromOffset(9, 349),
+    Size = UDim2.new(1, -18, 0, 29),
+    BackgroundColor3 = Color3.fromRGB(40, 46, 62),
+    TextColor3 = Color3.fromRGB(220, 230, 240),
+    Text = "Ready - waiting for game controls.",
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+}, panel)
+
+make("UICorner", {
+    CornerRadius = UDim.new(0, 7)
+}, status)
+
+local spamButton = makeButton(
+    panel, "FAST FEED: OFF",
+    UDim2.fromOffset(9, 307),
+    UDim2.new(1, -18, 0, 30),
+    Color3.fromRGB(100, 75, 150)
+)
+
+local openButton = makeButton(
+    gui, "AG",
+    UDim2.new(0, 15, 0, 90),
+    UDim2.fromOffset(50, 50),
+    Color3.fromRGB(35, 125, 210)
+)
+openButton.Visible = false
+make("UICorner", {
+    CornerRadius = UDim.new(1, 0)
+}, openButton)
+
+local function setStatus(message)
+    status.Text = message
 end
 
-local function normalize(s)
-    return string.lower(string.gsub(s, "%s+", ""))
-end
+-- Find the actual game GuiButton at a screen position.
+local function getButtonAt(x, y)
+    local ok, objects = pcall(function()
+        return playerGui:GetGuiObjectsAtPosition(
+            math.floor(x),
+            math.floor(y)
+        )
+    end)
 
-local function getText(obj)
-    local parts = {obj.Name}
-
-    if obj:IsA("TextButton") then
-        table.insert(parts, obj.Text)
+    if not ok then
+        return nil
     end
 
-    for _, child in ipairs(obj:GetDescendants()) do
-        if not child:IsA("GuiButton") then
-            table.insert(parts, child.Name)
+    for _, obj in ipairs(objects) do
+        local current = obj
 
-            if child:IsA("TextLabel") then
-                table.insert(parts, child.Text)
+        while current and current ~= playerGui do
+            if current:IsA("GuiButton")
+                and not gui:IsAncestorOf(current) then
+                return current
             end
+
+            current = current.Parent
         end
     end
 
-    -- Some game buttons use a sibling text label.
-    local parent = obj.Parent
-    if parent and parent:IsA("GuiObject") then
-        table.insert(parts, parent.Name)
-
-        for _, child in ipairs(parent:GetChildren()) do
-            if child:IsA("TextLabel") then
-                table.insert(parts, child.Text)
-            end
-        end
-    end
-
-    return normalize(table.concat(parts, " "))
+    return nil
 end
 
-local definitions = {
-    {id="split", label="SPLIT", token="split"},
-    {id="feed", label="FEED", token="feed"},
-    {id="freeze", label="FREEZE", token="freeze"},
-    {id="feedlock", label="FEED LOCK", token="feedlock"},
-    {id="fixmouse", label="FIX MOUSE", token="fixmouse"},
-    {id="2x", label="2X", token="2x"},
-    {id="3x", label="3X", token="3x"},
-    {id="4x", label="4X", token="4x"},
-    {id="5x", label="5X", token="5x"},
-    {id="skins", label="SKINS", token="skin"}
-}
+-- Try coordinate variations to account for iPad safe-area insets.
+local function findTarget(name)
+    local ratio = targets[name]
+    if not ratio then
+        return nil
+    end
 
-local function findTarget(def)
-    for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("GuiButton")
-            and visible(obj)
-            and not gui:IsAncestorOf(obj) then
+    local camera = workspace.CurrentCamera
+    if not camera then return nil end
 
-            local text = getText(obj)
-            local found = string.find(text, def.token, 1, true)
+    local view = camera.ViewportSize
+    local topLeft, bottomRight = GuiService:GetGuiInset()
 
-            if found then
-                if string.find(text, "locked", 1, true)
-                    or string.find(text, "purchase", 1, true)
-                    or string.find(text, "robux", 1, true)
-                    or string.find(text, "gamepass", 1, true) then
-                    continue
-                end
+    local screenWidth = view.X + topLeft.X + bottomRight.X
+    local screenHeight = view.Y + topLeft.Y + bottomRight.Y
 
-                -- Prevent FEED from matching FEED LOCK.
-                if def.id == "feed"
-                    and string.find(text, "feedlock", 1, true) then
-                    continue
-                end
+    local sx = ratio[1] * screenWidth
+    local sy = ratio[2] * screenHeight
 
-                return obj
+    local points = {
+        Vector2.new(sx - topLeft.X, sy - topLeft.Y),
+        Vector2.new(sx, sy),
+        Vector2.new(ratio[1] * view.X, ratio[2] * view.Y),
+    }
+
+    local shifts = {
+        Vector2.new(0, 0),
+        Vector2.new(-12, 0),
+        Vector2.new(12, 0),
+        Vector2.new(0, -12),
+        Vector2.new(0, 12),
+        Vector2.new(-18, -18),
+        Vector2.new(18, 18),
+    }
+
+    for _, point in ipairs(points) do
+        for _, shift in ipairs(shifts) do
+            local button = getButtonAt(
+                point.X + shift.X,
+                point.Y + shift.Y
+            )
+
+            if button then
+                return button
             end
         end
     end
@@ -177,95 +264,280 @@ local function findTarget(def)
     return nil
 end
 
-local status = Instance.new("TextLabel")
-status.Position = UDim2.fromOffset(9,303)
-status.Size = UDim2.new(1,-18,0,30)
-status.BackgroundColor3 = Color3.fromRGB(42,47,62)
-status.TextColor3 = Color3.fromRGB(220,230,240)
-status.Font = Enum.Font.Gotham
-status.TextSize = 10
-status.TextWrapped = true
-status.Text = "Touch controls ready."
-status.Parent = panel
-Instance.new("UICorner", status).CornerRadius = UDim.new(0,7)
+-- Delta event support.
+local function triggerButton(button)
+    local signal = button.Activated
 
-local grid = Instance.new("Frame")
-grid.Position = UDim2.fromOffset(9,46)
-grid.Size = UDim2.new(1,-18,0,216)
-grid.BackgroundTransparency = 1
-grid.Parent = panel
+    -- Prefer an actual connected Activated event.
+    if type(getconnections) == "function" then
+        local ok, connections = pcall(getconnections, signal)
 
-local layout = Instance.new("UIGridLayout")
-layout.CellSize = UDim2.fromOffset(104,38)
-layout.CellPadding = UDim2.fromOffset(5,5)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = grid
+        if ok and #connections == 0 then
+            signal = button.MouseButton1Click
+            local ok2, connections2 = pcall(
+                getconnections,
+                signal
+            )
 
-local function activate(def, quiet)
-    local target = findTarget(def)
+            if ok2 and #connections2 == 0 then
+                return false, "No event connection found."
+            end
+        end
+    end
 
-    if not target then
+    if type(firesignal) == "function" then
+        local ok = pcall(firesignal, signal)
+
+        if ok then
+            return true, "firesignal"
+        end
+    end
+
+    -- Fallback to executor connection firing.
+    if type(getconnections) == "function" then
+        local ok, connections = pcall(
+            getconnections,
+            signal
+        )
+
+        if ok then
+            for _, connection in ipairs(connections) do
+                if connection.Enabled ~= false then
+                    if type(connection.Fire) == "function" then
+                        local fired = pcall(function()
+                            connection:Fire()
+                        end)
+
+                        if fired then
+                            return true, "connection"
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return false, "Delta event function unavailable."
+end
+
+local function perform(name, quiet)
+    if not active then
         if not quiet then
-            status.Text = def.label .. " button not found."
+            setStatus("POWER is OFF.")
         end
         return false
     end
 
-    local ok = pcall(function()
-        target:Activate()
-    end)
+    local button = findTarget(name)
 
-    if ok and not quiet then
-        status.Text = def.label .. " activated."
+    if not button then
+        if not quiet then
+            setStatus(name .. ": no game button found at screenshot position.")
+        end
+        return false
     end
 
-    return ok
+    local success, method = triggerButton(button)
+
+    if success and not quiet then
+        setStatus(name .. " sent: " .. button:GetFullName())
+    elseif not success and not quiet then
+        setStatus(name .. ": " .. method)
+    end
+
+    return success
 end
 
-for index, def in ipairs(definitions) do
-    local b = button(
+-- Game control buttons
+local controls = {
+    {"SPLIT", "SPLIT"},
+    {"FEED", "FEED"},
+    {"FREEZE", "FREEZE"},
+    {"FEED LOCK", "FEED_LOCK"},
+    {"FIX MOUSE", "FIX_MOUSE"},
+    {"MENU", "MENU"},
+    {"2X SPLIT", "MULTI_2X"},
+    {"3X SPLIT", "MULTI_3X"},
+    {"4X SPLIT", "MULTI_4X"},
+    {"5X SPLIT", "MULTI_5X"},
+}
+
+for index, definition in ipairs(controls) do
+    local label = definition[1]
+    local key = definition[2]
+
+    local color = Color3.fromRGB(48, 92, 145)
+
+    if key == "SPLIT" then
+        color = Color3.fromRGB(190, 105, 40)
+    elseif key == "FEED" then
+        color = Color3.fromRGB(170, 135, 35)
+    elseif key == "FREEZE" then
+        color = Color3.fromRGB(35, 115, 180)
+    elseif string.find(key, "MULTI", 1, true) then
+        color = Color3.fromRGB(145, 75, 65)
+    end
+
+    local b = makeButton(
         grid,
-        def.label,
-        UDim2.fromOffset(104,38),
+        label,
         UDim2.new(),
-        Color3.fromRGB(48,92,145)
+        UDim2.fromOffset(119, 37),
+        color
     )
 
     b.LayoutOrder = index
 
     b.Activated:Connect(function()
-        activate(def, false)
+        perform(key, false)
     end)
 end
 
--- Feed spam toggle. Stops when switched off or script is destroyed.
-local spamEnabled = false
+-- Fast feed loop
+local function stopFastFeed()
+    fastFeed = false
+    feedTask += 1
 
-local spam = button(
-    panel,
-    "FEED SPAM: OFF",
-    UDim2.new(1,-18,0,29),
-    UDim2.fromOffset(9,266),
-    Color3.fromRGB(105,75,150)
-)
+    spamButton.Text = "FAST FEED: OFF"
+    spamButton.BackgroundColor3 =
+        Color3.fromRGB(100, 75, 150)
+end
 
-spam.Activated:Connect(function()
-    spamEnabled = not spamEnabled
-    spam.Text = spamEnabled and "FEED SPAM: ON" or "FEED SPAM: OFF"
+spamButton.Activated:Connect(function()
+    if not active then
+        setStatus("Turn POWER ON first.")
+        return
+    end
 
-    if spamEnabled then
-        task.spawn(function()
-            while spamEnabled do
-                local feedDef = definitions[2]
-                activate(feedDef, true)
-                task.wait(0.35)
-            end
-        end)
+    if fastFeed then
+        stopFastFeed()
+        setStatus("Fast Feed stopped.")
+        return
+    end
+
+    fastFeed = true
+    feedTask += 1
+
+    local thisTask = feedTask
+
+    spamButton.Text = "FAST FEED: ON"
+    spamButton.BackgroundColor3 =
+        Color3.fromRGB(35, 145, 90)
+
+    task.spawn(function()
+        while fastFeed and active
+            and thisTask == feedTask
+            and gui.Parent do
+
+            perform("FEED", true)
+            task.wait(0.15)
+        end
+    end)
+
+    setStatus("Fast Feed enabled.")
+end)
+
+-- Master switch
+powerButton.Activated:Connect(function()
+    active = not active
+
+    if active then
+        powerButton.Text = "POWER: ON"
+        powerButton.BackgroundColor3 =
+            Color3.fromRGB(35, 140, 90)
+
+        setStatus("Shortcuts enabled.")
+    else
+        stopFastFeed()
+
+        powerButton.Text = "POWER: OFF"
+        powerButton.BackgroundColor3 =
+            Color3.fromRGB(165, 65, 70)
+
+        setStatus("All shortcuts disabled.")
     end
 end)
 
-script.Destroying:Connect(function()
-    spamEnabled = false
+-- Hide / show
+hideButton.Activated:Connect(function()
+    panel.Visible = false
+    openButton.Position = UDim2.new(
+        0,
+        panel.Position.X.Offset,
+        0,
+        panel.Position.Y.Offset
+    )
+    openButton.Visible = true
 end)
 
-print("[AgaricTouch] Touch panel loaded.")
+openButton.Activated:Connect(function()
+    panel.Visible = true
+    openButton.Visible = false
+end)
+
+-- Drag using the header on touch or mouse.
+local function startDrag(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+
+        dragging = true
+        dragInput = input
+        dragStart = input.Position
+        dragOrigin = panel.Position
+    end
+end
+
+header.InputBegan:Connect(startDrag)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then return end
+
+    if input == dragInput
+        or input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseMovement then
+
+        local delta = input.Position - dragStart
+
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+
+        local maxX = math.max(
+            0,
+            camera.ViewportSize.X - panel.AbsoluteSize.X
+        )
+
+        local maxY = math.max(
+            0,
+            camera.ViewportSize.Y - panel.AbsoluteSize.Y
+        )
+
+        local x = math.clamp(
+            dragOrigin.X.Offset + delta.X,
+            0,
+            maxX
+        )
+
+        local y = math.clamp(
+            dragOrigin.Y.Offset + delta.Y,
+            0,
+            maxY
+        )
+
+        panel.Position = UDim2.new(0, x, 0, y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input == dragInput then
+        dragging = false
+        dragInput = nil
+    end
+end)
+
+-- Stop repeat loops on cleanup.
+gui.Destroying:Connect(function()
+    stopFastFeed()
+end)
+
+print("[AgaricTouchPro] Loaded successfully.")
+setStatus("Loaded. Tap a control to test.")
