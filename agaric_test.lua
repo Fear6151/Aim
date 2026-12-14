@@ -20,13 +20,11 @@ local BuyItemEvent = network:WaitForChild("BuyItemEvent")
 assert(InputAction:IsA("RemoteEvent"))
 assert(BuyItemEvent:IsA("RemoteEvent"))
 
--- SETTINGS
-local FEED_HOLD          = 0.06
-local FEED_GAP           = 0.03
-local SPLIT_DELAY        = 0.06
-local SPLIT_LOOP_DELAY   = 0.18
-local SPLIT_BUSY         = 0.08
-local COMBO_GAP          = 0.05
+
+local FEED_HOLD          = 0.12
+local FEED_GAP           = 0.10
+local SPLIT_DELAY        = 0.15
+local SPLIT_LOOP_DELAY   = 0.35
 
 local enabled = true
 local feedMode = "off"
@@ -581,7 +579,12 @@ local function addAction(label,callback,color,order)
 
     b.LayoutOrder = order
     b.TextSize = 13
-    b.Activated:Connect(callback)
+
+    -- Some buttons are connected later so their visual state can
+    -- update in the SAME callback. Avoid duplicate toggle handlers.
+    if callback then
+        b.Activated:Connect(callback)
+    end
 
     return b
 end
@@ -601,13 +604,15 @@ addAction("3X SPLIT",function() multiSplit(3) end,nil,4)
 addAction("4X SPLIT",function() multiSplit(4) end,nil,5)
 addAction("5X SPLIT",function() multiSplit(5) end,nil,6)
 
-feedLockButton = addAction("FEED LOCK: OFF",toggleFeedLock,
+-- These three toggle buttons are connected ONCE below,
+-- after updateStates() is defined.
+feedLockButton = addAction("FEED LOCK: OFF",nil,
     Color3.fromRGB(40,125,90),7)
 
-fastFeedButton = addAction("FAST FEED: OFF",toggleFastFeed,
+fastFeedButton = addAction("FAST FEED: OFF",nil,
     Color3.fromRGB(105,75,145),8)
 
-splitLoopButton = addAction("SPLIT LOOP: OFF",toggleSplitLoop,
+splitLoopButton = addAction("SPLIT LOOP: OFF",nil,
     Color3.fromRGB(105,75,145),9)
 
 addAction("BUY SPEED",function()
@@ -665,23 +670,19 @@ local function updateStates()
         or Color3.fromRGB(105,75,145)
 end
 
--- Wrap callbacks to update toggle visuals.
-local oldFeedLock = toggleFeedLock
-local oldFastFeed = toggleFastFeed
-local oldSplitLoop = toggleSplitLoop
-
+-- Each toggle has exactly ONE Activated connection.
 feedLockButton.Activated:Connect(function()
-    oldFeedLock()
+    toggleFeedLock()
     updateStates()
 end)
 
 fastFeedButton.Activated:Connect(function()
-    oldFastFeed()
+    toggleFastFeed()
     updateStates()
 end)
 
 splitLoopButton.Activated:Connect(function()
-    oldSplitLoop()
+    toggleSplitLoop()
     updateStates()
 end)
 
@@ -728,5 +729,5 @@ gui.Destroying:Connect(function()
     splitToken += 1
 end)
 
-print("[Agaric Touch Pro V8] Loaded.")
+print("[Agaric Touch Pro V8 - toggle fix] Loaded.")
 say("Ready. Swipe to scroll, drag title, use A+ / A-.")
