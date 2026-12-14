@@ -1,6 +1,5 @@
 
--- AGARIC TOUCH 
--- Delta
+-- AGARIC TOUCH
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -9,197 +8,340 @@ local UIS = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")
 
--- Cleanup
 local old = pg:FindFirstChild("AgaricTouchPro")
 if old then old:Destroy() end
 
--- Confirmed game RemoteEvent
-local Event = RS:WaitForChild("Gameplay")
-    :WaitForChild("Network")
-    :WaitForChild("Input_Action")
+local network = RS:WaitForChild("Gameplay"):WaitForChild("Network")
+local InputAction = network:WaitForChild("Input_Action")
+local BuyItemEvent = network:WaitForChild("BuyItemEvent")
 
-assert(Event:IsA("RemoteEvent"), "Input_Action is not a RemoteEvent")
+assert(InputAction:IsA("RemoteEvent"))
+assert(BuyItemEvent:IsA("RemoteEvent"))
 
--- Settings
-local FEED_HOLD = 0.07
+-- Configuration
+local FEED_HOLD = 0.10
 local FEED_GAP = 0.06
-local MULTI_DELAY = 0.07
-local SPLIT_LOOP_DELAY = 0.30
+local SPLIT_DELAY = 0.09
+local SPLIT_LOOP_DELAY = 0.35
 
 local enabled = true
 local feedMode = "off"
-local feedActive = false
 local feedToken = 0
+local feedHeld = false
 local splitLoop = false
 local splitToken = 0
 local splitBusy = false
+local destroyed = false
 
--- Helpers
-local function send(action)
+-- Remote requests
+local function sendAction(action)
     local ok, err = pcall(function()
-        Event:FireServer(action)
+        InputAction:FireServer(action)
     end)
 
     if not ok then
-        warn("[Agaric V5] " .. tostring(err))
+        warn("[Agaric V7] Input error:", err)
     end
 
     return ok
 end
 
+local function buyItem(item)
+    if not enabled then return false end
+
+    local ok, err = pcall(function()
+        BuyItemEvent:FireServer(item, 1)
+    end)
+
+    if not ok then
+        warn("[Agaric V7] Purchase error:", err)
+    end
+
+    return ok
+end
+
+-- GUI
 local gui = Instance.new("ScreenGui")
 gui.Name = "AgaricTouchPro"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999
 gui.Parent = pg
 
-local panel = Instance.new("Frame")
-panel.Size = UDim2.fromOffset(300, 400)
-panel.Position = UDim2.fromOffset(12, 55)
-panel.BackgroundColor3 = Color3.fromRGB(19, 23, 34)
-panel.BorderSizePixel = 0
-panel.Parent = gui
-
-local scale = Instance.new("UIScale")
-scale.Parent = panel
-
-local function resize()
-    local camera = workspace.CurrentCamera
-    if not camera then return end
-
-    local v = camera.ViewportSize
-    scale.Scale = math.clamp(
-        math.min((v.X - 20)/300, (v.Y - 20)/400),
-        0.55,
-        1
-    )
-end
-
-resize()
-if workspace.CurrentCamera then
-    workspace.CurrentCamera:GetPropertyChangedSignal(
-        "ViewportSize"
-    ):Connect(resize)
-end
-
-local function corner(obj, radius)
+local function round(obj, radius)
     local c = Instance.new("UICorner")
     c.CornerRadius = UDim.new(0, radius)
     c.Parent = obj
 end
 
-local function makeButton(parent, text, size, pos, color)
+local function makeButton(parent, text, size, position, color)
     local b = Instance.new("TextButton")
     b.Size = size
-    b.Position = pos
+    b.Position = position
     b.Text = text
     b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
+    b.TextSize = 11
     b.TextColor3 = Color3.new(1,1,1)
-    b.BackgroundColor3 = color or Color3.fromRGB(48, 91, 145)
+    b.BackgroundColor3 = color
     b.BorderSizePixel = 0
     b.AutoButtonColor = true
     b.Parent = parent
-    corner(b, 8)
+    round(b, 8)
     return b
 end
 
--- Header
+local panel = Instance.new("Frame")
+panel.Name = "Main"
+panel.Size = UDim2.fromOffset(300,385)
+panel.Position = UDim2.fromOffset(12,55)
+panel.BackgroundColor3 = Color3.fromRGB(19,23,34)
+panel.BorderSizePixel = 0
+panel.Parent = gui
+round(panel, 12)
+
 local header = Instance.new("Frame")
-header.Size = UDim2.new(1,0,0,38)
+header.Size = UDim2.new(1,0,0,36)
 header.BackgroundColor3 = Color3.fromRGB(39,47,65)
 header.Active = true
 header.Parent = panel
-corner(header, 9)
+round(header, 9)
 
 local title = Instance.new("TextLabel")
-title.Position = UDim2.fromOffset(11,0)
-title.Size = UDim2.new(1,-55,1,0)
+title.Size = UDim2.new(1,-50,1,0)
+title.Position = UDim2.fromOffset(10,0)
 title.BackgroundTransparency = 1
-title.Text = "AGARIC TOUCH PRO"
+title.Text = "AGARIC TOUCH PRO V7"
 title.TextColor3 = Color3.new(1,1,1)
 title.Font = Enum.Font.GothamBold
-title.TextSize = 14
+title.TextSize = 12
 title.TextXAlignment = Enum.TextXAlignment.Left
+title.Active = true
 title.Parent = header
 
 local hide = makeButton(
     header, "−",
-    UDim2.fromOffset(29,28),
-    UDim2.new(1,-34,0,5),
-    Color3.fromRGB(170,65,70)
+    UDim2.fromOffset(29,27),
+    UDim2.new(1,-34,0,4),
+    Color3.fromRGB(165,65,70)
 )
 
--- Floating show button
 local opener = makeButton(
     gui, "AG",
-    UDim2.fromOffset(48,48),
+    UDim2.fromOffset(49,49),
     UDim2.fromOffset(12,55),
     Color3.fromRGB(35,125,210)
 )
+round(opener,25)
 opener.Visible = false
-corner(opener,24)
 
--- Master switch
 local power = makeButton(
     panel, "POWER: ON",
-    UDim2.new(1,-20,0,30),
-    UDim2.fromOffset(10,46),
+    UDim2.new(1,-18,0,27),
+    UDim2.fromOffset(9,42),
     Color3.fromRGB(35,140,90)
 )
 
--- Status
+local grid = Instance.new("Frame")
+grid.Position = UDim2.fromOffset(9,76)
+grid.Size = UDim2.new(1,-18,0,264)
+grid.BackgroundTransparency = 1
+grid.Parent = panel
+
+local layout = Instance.new("UIGridLayout")
+layout.CellSize = UDim2.new(0.5,-2,0,34)
+layout.CellPadding = UDim2.fromOffset(4,4)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = grid
+
 local status = Instance.new("TextLabel")
-status.Position = UDim2.fromOffset(10,362)
-status.Size = UDim2.new(1,-20,0,28)
-status.BackgroundColor3 = Color3.fromRGB(39,46,62)
-status.TextColor3 = Color3.fromRGB(220,230,240)
-status.Text = "Ready - actions connected."
-status.TextSize = 10
+status.Position = UDim2.fromOffset(9,347)
+status.Size = UDim2.new(1,-18,0,26)
+status.BackgroundColor3 = Color3.fromRGB(40,47,63)
+status.TextColor3 = Color3.fromRGB(225,230,240)
+status.Text = "Connected to game actions."
 status.Font = Enum.Font.Gotham
+status.TextSize = 10
 status.TextWrapped = true
 status.Parent = panel
-corner(status,7)
+round(status,7)
 
-local function say(message)
-    status.Text = message
+local function say(text)
+    status.Text = text
 end
 
--- Game action functions
+-- ==================================================
+-- DRAG SYSTEM
+-- Works separately for panel and floating AG icon.
+-- A short tap on AG opens the menu; dragging moves it.
+-- ==================================================
+
+local dragState = nil
+
+local function clampPosition(target,x,y)
+    local camera = workspace.CurrentCamera
+    if not camera then return x,y end
+
+    local v = camera.ViewportSize
+    local w = target.AbsoluteSize.X
+    local h = target.AbsoluteSize.Y
+
+    x = math.clamp(x,0,math.max(0,v.X-w))
+    y = math.clamp(y,0,math.max(0,v.Y-h))
+
+    return x,y
+end
+
+local function attachDrag(handle,target,onTap)
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.Touch
+            and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+            return
+        end
+
+        dragState = {
+            handle = handle,
+            target = target,
+            input = input,
+            start = input.Position,
+            origin = target.Position,
+            moved = false,
+            onTap = onTap
+        }
+    end)
+end
+
+-- Main title bar moves the entire menu.
+attachDrag(title,panel,nil)
+
+-- Floating AG button can be dragged while hidden.
+attachDrag(opener,opener,function()
+    panel.Visible = true
+    opener.Visible = false
+end)
+
+UIS.InputChanged:Connect(function(input)
+    local d = dragState
+    if not d then return end
+
+    local matching =
+        input == d.input
+        or (
+            d.input.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement
+        )
+
+    if not matching then return end
+
+    local delta = input.Position - d.start
+
+    if math.abs(delta.X) + math.abs(delta.Y) > 6 then
+        d.moved = true
+    end
+
+    if not d.moved then return end
+
+    local x = d.origin.X.Offset + delta.X
+    local y = d.origin.Y.Offset + delta.Y
+
+    x,y = clampPosition(d.target,x,y)
+    d.target.Position = UDim2.fromOffset(x,y)
+end)
+
+UIS.InputEnded:Connect(function(input)
+    local d = dragState
+    if not d then return end
+
+    local matching =
+        input == d.input
+        or (
+            d.input.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseButton1
+        )
+
+    if not matching then return end
+
+    dragState = nil
+
+    if not d.moved and d.onTap then
+        d.onTap()
+    end
+end)
+
+-- Keep both UI objects inside the screen after rotation.
+local function clampUI()
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+
+    for _,obj in ipairs({panel,opener}) do
+        local x,y = clampPosition(
+            obj,
+            obj.Position.X.Offset,
+            obj.Position.Y.Offset
+        )
+        obj.Position = UDim2.fromOffset(x,y)
+    end
+end
+
+if workspace.CurrentCamera then
+    workspace.CurrentCamera:GetPropertyChangedSignal(
+        "ViewportSize"
+    ):Connect(clampUI)
+end
+
+-- ==================================================
+-- VISIBILITY
+-- ==================================================
+
+hide.Activated:Connect(function()
+    panel.Visible = false
+
+    -- AG appears at the last menu position.
+    opener.Position = UDim2.fromOffset(
+        panel.Position.X.Offset,
+        panel.Position.Y.Offset
+    )
+
+    opener.Visible = true
+end)
+
+-- ==================================================
+-- FEED SYSTEM
+-- ==================================================
+
+local function setFeed(holding)
+    if holding and not feedHeld then
+        if sendAction("Eject_Start") then
+            feedHeld = true
+        end
+    elseif not holding and feedHeld then
+        sendAction("Eject_Stop")
+        feedHeld = false
+    end
+end
+
 local function stopFeed()
     feedToken += 1
-
-    if feedActive then
-        send("Eject_Stop")
-        feedActive = false
-    end
-
     feedMode = "off"
-end
-
-local function startFeed()
-    if not feedActive then
-        if send("Eject_Start") then
-            feedActive = true
-        end
-    end
+    setFeed(false)
 end
 
 local function quickFeed()
     if not enabled or feedMode ~= "off" then
+        say("Stop other feed mode first.")
         return
     end
 
-    feedMode = "pulse"
     feedToken += 1
     local token = feedToken
 
-    startFeed()
+    feedMode = "pulse"
+    setFeed(true)
+    say("Quick Feed requested.")
 
-    task.delay(FEED_HOLD, function()
+    task.delay(FEED_HOLD,function()
         if feedToken == token and feedMode == "pulse" then
-            stopFeed()
-            say("Feed completed.")
+            setFeed(false)
+            feedMode = "off"
+            say("Feed stopped.")
         end
     end)
 end
@@ -213,7 +355,7 @@ local function toggleFeedLock()
     else
         stopFeed()
         feedMode = "lock"
-        startFeed()
+        setFeed(true)
         say("Feed Lock ON")
     end
 end
@@ -229,8 +371,8 @@ local function toggleFastFeed()
 
     stopFeed()
     feedMode = "fast"
-
     feedToken += 1
+
     local token = feedToken
 
     task.spawn(function()
@@ -239,29 +381,35 @@ local function toggleFastFeed()
             and feedToken == token
             and gui.Parent do
 
-            startFeed()
+            setFeed(true)
             task.wait(FEED_HOLD)
 
-            if feedToken ~= token then break end
-
-            if feedActive then
-                send("Eject_Stop")
-                feedActive = false
+            if feedToken ~= token or feedMode ~= "fast" then
+                break
             end
 
+            setFeed(false)
             task.wait(FEED_GAP)
+        end
+
+        if feedToken == token and feedMode == "fast" then
+            stopFeed()
         end
     end)
 
     say("Fast Feed ON")
 end
 
+-- ==================================================
+-- SPLIT SYSTEM
+-- ==================================================
+
 local function quickSplit()
     if not enabled or splitBusy then return end
 
     splitBusy = true
-    send("Split")
-    say("Split sent.")
+    sendAction("Split")
+    say("Split requested.")
 
     task.delay(0.15,function()
         splitBusy = false
@@ -275,14 +423,17 @@ local function multiSplit(count)
 
     task.spawn(function()
         for i = 1,count do
-            if not enabled then break end
+            if not enabled or destroyed then break end
 
-            send("Split")
-            task.wait(MULTI_DELAY)
+            sendAction("Split")
+
+            if i < count then
+                task.wait(SPLIT_DELAY)
+            end
         end
 
         splitBusy = false
-        say(count.."X Split sent.")
+        say(count.."X Split requested.")
     end)
 end
 
@@ -307,7 +458,7 @@ local function toggleSplitLoop()
             and splitToken == token
             and gui.Parent do
 
-            send("Split")
+            sendAction("Split")
             task.wait(SPLIT_LOOP_DELAY)
         end
     end)
@@ -315,200 +466,99 @@ local function toggleSplitLoop()
     say("Split Loop ON")
 end
 
--- Controls grid
-local grid = Instance.new("Frame")
-grid.Position = UDim2.fromOffset(10,84)
-grid.Size = UDim2.new(1,-20,0,218)
-grid.BackgroundTransparency = 1
-grid.Parent = panel
+-- ==================================================
+-- SPEED / MERGE
+-- ==================================================
 
-local layout = Instance.new("UIGridLayout")
-layout.CellSize = UDim2.fromOffset(137,38)
-layout.CellPadding = UDim2.fromOffset(5,5)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = grid
+local function useSpeed()
+    if enabled then
+        sendAction("Speed")
+        say("Speed activation requested.")
+    end
+end
 
-local function addAction(label, callback, color, order)
+local function useMerge()
+    if enabled then
+        sendAction("Merge")
+        say("Merge activation requested.")
+    end
+end
+
+local function buy(item)
+    if not enabled then return end
+
+    buyItem(item)
+    say(item.." purchase request sent. Check game response.")
+end
+
+-- ==================================================
+-- BUTTON BUILDING
+-- ==================================================
+
+local function add(label,callback,color,order)
     local b = makeButton(
         grid,
         label,
-        UDim2.fromOffset(137,38),
         UDim2.new(),
-        color
+        UDim2.new(),
+        color or Color3.fromRGB(48,91,145)
     )
 
     b.LayoutOrder = order
     b.Activated:Connect(callback)
-
     return b
 end
 
-addAction("QUICK SPLIT", quickSplit,
-    Color3.fromRGB(190,100,40),1)
+add("QUICK SPLIT",quickSplit,Color3.fromRGB(190,100,40),1)
+add("QUICK FEED",quickFeed,Color3.fromRGB(165,125,35),2)
 
-addAction("QUICK FEED", quickFeed,
-    Color3.fromRGB(165,125,35),2)
+add("2X SPLIT",function() multiSplit(2) end,nil,3)
+add("3X SPLIT",function() multiSplit(3) end,nil,4)
+add("4X SPLIT",function() multiSplit(4) end,nil,5)
+add("5X SPLIT",function() multiSplit(5) end,nil,6)
 
-addAction("2X SPLIT",function() multiSplit(2) end,
-    Color3.fromRGB(125,75,80),3)
+add("FEED LOCK",toggleFeedLock,Color3.fromRGB(40,125,90),7)
+add("FAST FEED",toggleFastFeed,Color3.fromRGB(105,75,145),8)
+add("SPLIT LOOP",toggleSplitLoop,Color3.fromRGB(105,75,145),9)
 
-addAction("3X SPLIT",function() multiSplit(3) end,
-    Color3.fromRGB(125,75,80),4)
+add("BUY SPEED",function() buy("Speed") end,Color3.fromRGB(45,105,155),10)
+add("USE SPEED",useSpeed,Color3.fromRGB(35,135,170),11)
+add("BUY MERGE",function() buy("Merge") end,Color3.fromRGB(45,105,155),12)
+add("USE MERGE",useMerge,Color3.fromRGB(35,135,170),13)
 
-addAction("4X SPLIT",function() multiSplit(4) end,
-    Color3.fromRGB(125,75,80),5)
+-- ==================================================
+-- MASTER POWER
+-- ==================================================
 
-addAction("5X SPLIT",function() multiSplit(5) end,
-    Color3.fromRGB(125,75,80),6)
-
-addAction("FEED LOCK",toggleFeedLock,
-    Color3.fromRGB(40,125,90),7)
-
-addAction("FREEZE",function()
-    say("Freeze action name not yet confirmed.")
-end,Color3.fromRGB(35,105,160),8)
-
-addAction("FIX MOUSE",function()
-    say("Fix Mouse needs its game button binding.")
-end,Color3.fromRGB(40,125,90),9)
-
-addAction("SKINS",function()
-    say("Open the game's skin menu normally.")
-end,Color3.fromRGB(80,80,130),10)
-
--- Repeat controls
-local fastButton = makeButton(
-    panel,"FAST FEED: OFF",
-    UDim2.fromOffset(137,30),
-    UDim2.fromOffset(10,316),
-    Color3.fromRGB(105,75,145)
-)
-
-local loopButton = makeButton(
-    panel,"SPLIT LOOP: OFF",
-    UDim2.fromOffset(137,30),
-    UDim2.fromOffset(153,316),
-    Color3.fromRGB(105,75,145)
-)
-
-fastButton.Activated:Connect(function()
-    toggleFastFeed()
-
-    if feedMode == "fast" then
-        fastButton.Text = "FAST FEED: ON"
-        fastButton.BackgroundColor3 = Color3.fromRGB(35,145,90)
-    else
-        fastButton.Text = "FAST FEED: OFF"
-        fastButton.BackgroundColor3 = Color3.fromRGB(105,75,145)
-    end
-end)
-
-loopButton.Activated:Connect(function()
-    toggleSplitLoop()
-
-    if splitLoop then
-        loopButton.Text = "SPLIT LOOP: ON"
-        loopButton.BackgroundColor3 = Color3.fromRGB(35,145,90)
-    else
-        loopButton.Text = "SPLIT LOOP: OFF"
-        loopButton.BackgroundColor3 = Color3.fromRGB(105,75,145)
-    end
-end)
-
--- Master ON/OFF
 power.Activated:Connect(function()
-    enabled = not enabled
-
-    if not enabled then
+    if enabled then
         stopFeed()
+
         splitLoop = false
         splitToken += 1
-
-        fastButton.Text = "FAST FEED: OFF"
-        loopButton.Text = "SPLIT LOOP: OFF"
-
-        fastButton.BackgroundColor3 = Color3.fromRGB(105,75,145)
-        loopButton.BackgroundColor3 = Color3.fromRGB(105,75,145)
+        enabled = false
 
         power.Text = "POWER: OFF"
-        power.BackgroundColor3 = Color3.fromRGB(165,65,65)
+        power.BackgroundColor3 = Color3.fromRGB(165,65,70)
 
-        say("All automation stopped.")
+        say("Automation stopped.")
     else
+        enabled = true
+
         power.Text = "POWER: ON"
         power.BackgroundColor3 = Color3.fromRGB(35,140,90)
 
-        say("Ready.")
+        say("Controls enabled.")
     end
 end)
 
--- Hide / show
-hide.Activated:Connect(function()
-    panel.Visible = false
-    opener.Visible = true
-end)
-
-opener.Activated:Connect(function()
-    panel.Visible = true
-    opener.Visible = false
-end)
-
--- Drag from header
-local function beginDrag(input)
-    if input.UserInputType == Enum.UserInputType.Touch
-        or input.UserInputType == Enum.UserInputType.MouseButton1 then
-
-        dragging = true
-        dragInput = input
-        dragStart = input.Position
-        dragOrigin = panel.Position
-    end
-end
-
-header.InputBegan:Connect(beginDrag)
-title.InputBegan:Connect(beginDrag)
-
-UIS.InputChanged:Connect(function(input)
-    if not dragging then return end
-
-    if input == dragInput
-        or input.UserInputType == Enum.UserInputType.Touch
-        or input.UserInputType == Enum.UserInputType.MouseMovement then
-
-        local delta = input.Position - dragStart
-        local camera = workspace.CurrentCamera
-        if not camera then return end
-
-        local s = scale.Scale
-        local maxX = math.max(0,camera.ViewportSize.X-panel.AbsoluteSize.X)
-        local maxY = math.max(0,camera.ViewportSize.Y-panel.AbsoluteSize.Y)
-
-        local x = math.clamp(
-            dragOrigin.X.Offset + delta.X,
-            0,maxX
-        )
-
-        local y = math.clamp(
-            dragOrigin.Y.Offset + delta.Y,
-            0,maxY
-        )
-
-        panel.Position = UDim2.fromOffset(x,y)
-    end
-end)
-
-UIS.InputEnded:Connect(function(input)
-    if input == dragInput then
-        dragging = false
-        dragInput = nil
-    end
-end)
-
+-- Cleanup
 gui.Destroying:Connect(function()
+    destroyed = true
     stopFeed()
     splitLoop = false
     splitToken += 1
 end)
 
-print("[Agaric Touch Pro V5] Loaded.")
-say("Connected to Input_Action.")
+print("[Agaric Touch Pro V7] Loaded.")
+say("Ready. Drag the title or floating AG icon.")
