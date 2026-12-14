@@ -24,7 +24,8 @@ assert(BuyItemEvent:IsA("RemoteEvent"))
 local FEED_HOLD          = 0.05
 local FEED_GAP           = 0.02
 local SPLIT_DELAY        = 0.05
-local SPLIT_LOOP_DELAY   = 0.35
+local SPLIT_LOOP_DELAY   = 0.15
+local SPLIT_BUSY         = 0.07
 
 local enabled = true
 local feedMode = "off"
