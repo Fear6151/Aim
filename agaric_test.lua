@@ -1,5 +1,6 @@
 --[[
     AGARIC TOUCH PRO
+  
 ]]
 
 local Players = game:GetService("Players")
@@ -10,7 +11,7 @@ local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")
 
 -- Remove earlier versions made by this script.
-for _, name in ipairs({"AgaricTouch", "AgaricTouchPro", "AgaricTouchPro"}) do
+for _, name in ipairs({"AgaricTouch", "AgaricTouchPro", "AgaricTouchProV9"}) do
     local previous = pg:FindFirstChild(name)
     if previous then
         previous:Destroy()
@@ -49,7 +50,7 @@ local function sendAction(action)
         InputAction:FireServer(action)
     end)
     if not ok then
-        warn("[Agaric V9] Action error:", action, err)
+        warn("[Agaric] Action error:", action, err)
     end
     return ok
 end
@@ -60,7 +61,7 @@ local function buyItem(item)
         BuyItemEvent:FireServer(item, 1)
     end)
     if not ok then
-        warn("[Agaric V9] Purchase request error:", item, err)
+        warn("[Agaric] Purchase request error:", item, err)
     end
     return ok
 end
@@ -154,7 +155,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -125, 1, 0)
 title.Position = UDim2.fromOffset(11, 0)
 title.BackgroundTransparency = 1
-title.Text = "AGARIC TOUCH PRO V9"
+title.Text = "AGARIC TOUCH PRO V10"
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 12
@@ -472,6 +473,53 @@ local function getSettingState(button)
     return "unknown"
 end
 
+-- Roblox GuiButton has an Activated EVENT, not an :Activate() method.
+-- Delta's signal helpers are used to invoke the existing client-side click
+-- handlers. This does not bypass server permissions or purchase checks.
+local function fireGuiButton(button)
+    if not button or not button.Parent or not button:IsA("GuiButton") then
+        return false, "Target is not an available GuiButton."
+    end
+
+    -- Preferred: fire the button's Activated signal through the executor.
+    if type(firesignal) == "function" then
+        local ok, err = pcall(function()
+            firesignal(button.Activated)
+        end)
+        if ok then
+            return true, "Activated signal fired"
+        end
+        warn("[Agaric V10] firesignal failed:", err)
+    end
+
+    -- Fallback: invoke the existing connections on Activated.
+    if type(getconnections) == "function" then
+        local ok, connections = pcall(function()
+            return getconnections(button.Activated)
+        end)
+
+        if ok and type(connections) == "table" then
+            local fired = 0
+            for _, connection in ipairs(connections) do
+                if connection.Enabled ~= false and type(connection.Fire) == "function" then
+                    local firedOK = pcall(function()
+                        connection:Fire()
+                    end)
+                    if firedOK then
+                        fired += 1
+                    end
+                end
+            end
+
+            if fired > 0 then
+                return true, "Activated connections fired: " .. tostring(fired)
+            end
+        end
+    end
+
+    return false, "Delta did not expose firesignal/getconnections for this button."
+end
+
 local function activateSetting(name, label)
     if not enabled then
         say("Power is OFF.")
@@ -485,20 +533,20 @@ local function activateSetting(name, label)
     end
 
     local before = button.Text
-    local ok, err = pcall(function()
-        button:Activate()
-    end)
+    local ok, detail = fireGuiButton(button)
 
     if not ok then
-        say(label .. " activation failed: " .. tostring(err))
+        say(label .. " click failed: " .. tostring(detail))
         return
     end
 
-    task.delay(0.2, function()
+    say(label .. ": " .. tostring(detail) .. "; checking setting...")
+
+    task.delay(0.25, function()
         if not gui.Parent then return end
         local current = getCustomSetting(name)
         if not current then
-            say(label .. " button disappeared after activation.")
+            say(label .. " button disappeared after click.")
             return
         end
 
@@ -506,7 +554,7 @@ local function activateSetting(name, label)
         if after ~= before then
             say(label .. " changed: " .. before .. " → " .. after)
         else
-            say(label .. " click sent; text unchanged. Is Custom Mode Editor open?")
+            say(label .. " click fired, but text stayed " .. tostring(after) .. ". The editor may be read-only or the game may ignore the click.")
         end
         if updateVirusLabels then updateVirusLabels() end
     end)
@@ -656,5 +704,5 @@ end
 
 gui.Destroying:Connect(cleanup)
 
-print("[Agaric Touch Pro V9] Loaded.")
-say("Ready. Virus buttons control Custom Mode Editor settings.")
+print("[Agaric Touch Pro] Loaded.")
+say("Ready. buttons control Custom Mode Editor settings.")
