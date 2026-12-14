@@ -1,2 +1,0 @@
-# Aim
-omar script
