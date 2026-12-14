@@ -10,8 +10,11 @@ local UIS = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")
 
-local previous = pg:FindFirstChild("AgaricTouchPro")
-if previous then previous:Destroy() end
+-- Remove both names used by earlier versions.
+for _, oldName in ipairs({"AgaricTouchPro", "AgaricTouch", "AgaricVirusNoClip"}) do
+    local previous = pg:FindFirstChild(oldName)
+    if previous then previous:Destroy() end
+end
 
 local network = RS:WaitForChild("Gameplay"):WaitForChild("Network")
 local InputAction = network:WaitForChild("Input_Action")
@@ -35,6 +38,12 @@ local splitLoop = false
 local splitToken = 0
 local splitBusy = false
 local destroyed = false
+
+-- Virus no-clip state. Only locally named virus-like BaseParts are changed.
+local virusNoClipEnabled = false
+local virusPartRecords = setmetatable({}, {__mode = "k"})
+local virusPartsFound = 0
+local virusAddedConnection = nil
 
 -- REMOTE REQUESTS
 local function sendAction(action)
@@ -65,7 +74,7 @@ end
 
 -- UI HELPERS
 local gui = Instance.new("ScreenGui")
-gui.Name = "AgaricTouch"
+gui.Name = "AgaricTouchPro"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = false
 gui.DisplayOrder = 999
@@ -274,6 +283,134 @@ corner(status,7)
 
 local function say(message)
     status.Text = message
+end
+
+
+-- =================================================
+-- VIRUS NOCLIP (LOCAL COLLISION TOGGLE)
+-- =================================================
+-- This detects parts whose own name or an ancestor's name contains one
+-- of these words. It cannot bypass server-side virus/position checks.
+local virusKeywords = {"virus", "spike", "thorn", "hazard"}
+
+local function isVirusPart(part)
+    if not part:IsA("BasePart") then
+        return false
+    end
+
+    local current = part
+    while current and current ~= workspace do
+        -- Never change player character parts.
+        if current:IsA("Model") and Players:GetPlayerFromCharacter(current) then
+            return false
+        end
+
+        local objectName = string.lower(current.Name)
+        for _, keyword in ipairs(virusKeywords) do
+            if string.find(objectName, keyword, 1, true) then
+                return true
+            end
+        end
+
+        current = current.Parent
+    end
+
+    return false
+end
+
+local function applyVirusNoClip(part)
+    if not virusNoClipEnabled or not part or not part.Parent then
+        return false
+    end
+
+    if not isVirusPart(part) then
+        return false
+    end
+
+    if not virusPartRecords[part] then
+        local okCollide, oldCollide = pcall(function()
+            return part.CanCollide
+        end)
+        local okTouch, oldTouch = pcall(function()
+            return part.CanTouch
+        end)
+
+        if not okCollide then
+            return false
+        end
+
+        virusPartRecords[part] = {
+            CanCollide = oldCollide,
+            CanTouch = okTouch and oldTouch or nil,
+        }
+    end
+
+    pcall(function()
+        part.CanCollide = false
+    end)
+    pcall(function()
+        part.CanTouch = false
+    end)
+
+    return true
+end
+
+local function scanVirusParts()
+    if not virusNoClipEnabled then
+        return 0
+    end
+
+    local count = 0
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("BasePart") and applyVirusNoClip(object) then
+            count += 1
+        end
+    end
+
+    virusPartsFound = count
+    return count
+end
+
+local function restoreVirusParts()
+    virusNoClipEnabled = false
+
+    for part, original in pairs(virusPartRecords) do
+        if part and part.Parent then
+            pcall(function()
+                part.CanCollide = original.CanCollide
+            end)
+
+            if original.CanTouch ~= nil then
+                pcall(function()
+                    part.CanTouch = original.CanTouch
+                end)
+            end
+        end
+    end
+
+    virusPartRecords = setmetatable({}, {__mode = "k"})
+    virusPartsFound = 0
+end
+
+local function toggleVirusNoClip()
+    if not enabled then
+        say("Turn POWER ON first.")
+        return
+    end
+
+    if virusNoClipEnabled then
+        restoreVirusParts()
+        say("Virus NoClip OFF - original collision restored.")
+    else
+        virusNoClipEnabled = true
+        local count = scanVirusParts()
+
+        if count > 0 then
+            say("Virus NoClip ON - " .. count .. " matching parts.")
+        else
+            say("No virus-named parts found. Detection may need game names.")
+        end
+    end
 end
 
 -- FLOATING AG ICON
@@ -593,6 +730,7 @@ end
 local feedLockButton
 local fastFeedButton
 local splitLoopButton
+local virusNoClipButton
 
 addAction("QUICK SPLIT",quickSplit,
     Color3.fromRGB(190,100,40),1)
@@ -616,25 +754,29 @@ fastFeedButton = addAction("FAST FEED: OFF",nil,
 splitLoopButton = addAction("SPLIT LOOP: OFF",nil,
     Color3.fromRGB(105,75,145),9)
 
+virusNoClipButton = addAction("VIRUS NOCLIP: OFF",nil,
+    Color3.fromRGB(115,85,155),10)
+
 addAction("BUY SPEED",function()
     buy("Speed")
-end,Color3.fromRGB(45,105,155),10)
+end,Color3.fromRGB(45,105,155),11)
 
 addAction("USE SPEED",useSpeed,
-    Color3.fromRGB(35,135,170),11)
+    Color3.fromRGB(35,135,170),12)
 
 addAction("BUY MERGE",function()
     buy("Merge")
-end,Color3.fromRGB(45,105,155),12)
+end,Color3.fromRGB(45,105,155),13)
 
 addAction("USE MERGE",useMerge,
-    Color3.fromRGB(35,135,170),13)
+    Color3.fromRGB(35,135,170),14)
 
 addAction("STOP ALL",function()
     stopFeed()
 
     splitLoop = false
     splitToken += 1
+    restoreVirusParts()
 
     feedLockButton.Text = "FEED LOCK: OFF"
     fastFeedButton.Text = "FAST FEED: OFF"
@@ -643,9 +785,11 @@ addAction("STOP ALL",function()
     feedLockButton.BackgroundColor3 = Color3.fromRGB(40,125,90)
     fastFeedButton.BackgroundColor3 = Color3.fromRGB(105,75,145)
     splitLoopButton.BackgroundColor3 = Color3.fromRGB(105,75,145)
+    virusNoClipButton.Text = "VIRUS NOCLIP: OFF"
+    virusNoClipButton.BackgroundColor3 = Color3.fromRGB(115,85,155)
 
-    say("All repeating actions stopped.")
-end,Color3.fromRGB(155,65,70),14)
+    say("Repeating actions stopped; NoClip restored.")
+end,Color3.fromRGB(155,65,70),15)
 
 -- Update toggle button labels.
 local function updateStates()
@@ -669,6 +813,13 @@ local function updateStates()
     splitLoopButton.BackgroundColor3 =
         splitLoop and Color3.fromRGB(35,145,90)
         or Color3.fromRGB(105,75,145)
+
+    virusNoClipButton.Text = virusNoClipEnabled
+        and "VIRUS NOCLIP: ON" or "VIRUS NOCLIP: OFF"
+
+    virusNoClipButton.BackgroundColor3 = virusNoClipEnabled
+        and Color3.fromRGB(35,145,90)
+        or Color3.fromRGB(115,85,155)
 end
 
 -- Each toggle has exactly ONE Activated connection.
@@ -687,6 +838,11 @@ splitLoopButton.Activated:Connect(function()
     updateStates()
 end)
 
+virusNoClipButton.Activated:Connect(function()
+    toggleVirusNoClip()
+    updateStates()
+end)
+
 -- POWER
 power.Activated:Connect(function()
     enabled = not enabled
@@ -696,6 +852,7 @@ power.Activated:Connect(function()
 
         splitLoop = false
         splitToken += 1
+        restoreVirusParts()
 
         power.Text = "POWER: OFF"
         power.BackgroundColor3 = Color3.fromRGB(165,65,70)
@@ -723,12 +880,43 @@ hide.Activated:Connect(function()
 end)
 
 -- STOP REPEATING ON SCRIPT REMOVAL
+-- Newly spawned virus parts are handled while NoClip is enabled.
+virusAddedConnection = workspace.DescendantAdded:Connect(function(object)
+    if not virusNoClipEnabled or not object:IsA("BasePart") then
+        return
+    end
+
+    task.defer(function()
+        if virusNoClipEnabled and object.Parent then
+            applyVirusNoClip(object)
+        end
+    end)
+end)
+
+-- Periodic rescan catches parts whose virus-named ancestor is assigned later.
+task.spawn(function()
+    while gui.Parent and not destroyed do
+        if enabled and virusNoClipEnabled then
+            scanVirusParts()
+            updateStates()
+        end
+        task.wait(2)
+    end
+end)
+
 gui.Destroying:Connect(function()
     destroyed = true
     stopFeed()
     splitLoop = false
     splitToken += 1
+    restoreVirusParts()
+
+    if virusAddedConnection then
+        virusAddedConnection:Disconnect()
+        virusAddedConnection = nil
+    end
 end)
 
-print("[Agaric Touch Pro V8 - toggle fix] Loaded.")
+print("[Agaric Touch Pro V8 + Virus NoClip] Loaded.")
+say("Ready. Virus NoClip is OFF. Swipe to scroll.")
 say("Ready. Swipe to scroll, drag title, use A+ / A-.")
