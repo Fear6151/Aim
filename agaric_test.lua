@@ -1,5 +1,5 @@
 --[[
-    AGARIC TOUCH PRO
+    OMAR AGARIC 
   
 ]]
 
@@ -10,14 +10,6 @@ local UIS = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")
 
--- Remove earlier versions made by this script.
-for _, name in ipairs({"AgaricTouch", "AgaricTouchPro", "AgaricTouchProV9"}) do
-    local previous = pg:FindFirstChild(name)
-    if previous then
-        previous:Destroy()
-    end
-end
-
 local network = RS:WaitForChild("Gameplay"):WaitForChild("Network")
 local InputAction = network:WaitForChild("Input_Action")
 local BuyItemEvent = network:WaitForChild("BuyItemEvent")
@@ -25,14 +17,14 @@ local BuyItemEvent = network:WaitForChild("BuyItemEvent")
 assert(InputAction:IsA("RemoteEvent"), "Input_Action is not a RemoteEvent")
 assert(BuyItemEvent:IsA("RemoteEvent"), "BuyItemEvent is not a RemoteEvent")
 
--- Timings: conservative defaults; the server may still enforce its own limits.
+
 local FEED_HOLD = 0.10
 local FEED_GAP = 0.08
 local SPLIT_DELAY = 0.10
 local SPLIT_LOOP_DELAY = 0.25
 
 local enabled = true
-local feedMode = "off" -- off / pulse / lock / fast
+local feedMode = "off"
 local feedToken = 0
 local feedHeld = false
 local splitLoop = false
@@ -44,7 +36,7 @@ local updateStates
 local updateVirusLabels
 local virusButton, pushVirusButton
 
--- Remote requests
+
 local function sendAction(action)
     local ok, err = pcall(function()
         InputAction:FireServer(action)
@@ -68,7 +60,7 @@ end
 
 -- Main UI
 local gui = Instance.new("ScreenGui")
-gui.Name = "AgaricTouchProV9"
+gui.Name = "OMAR AGARIC"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = false
 gui.DisplayOrder = 999
@@ -704,5 +696,5 @@ end
 
 gui.Destroying:Connect(cleanup)
 
-print("[Agaric Touch Pro] Loaded.")
+print("[OMAR AGARIC] Loaded.")
 say("Ready. buttons control Custom Mode Editor settings.")
